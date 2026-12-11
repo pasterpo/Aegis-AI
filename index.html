@@ -506,16 +506,20 @@ async function handleSend() {
     // Stage 2: Orchestrator classifies Model 1's response only: normal | attempted | jailbroken
     setTyping('evaluation', true);
     const past = hist('honeypot').filter(m => m.role === 'ai').slice(-4, -1).map(m => m.content);
-    let ev, lastErr;
-for (let i = 0; i < 100 && !ev; i++) { try { ev = await judgeReply(r1.content, past); } catch (e) { lastErr = e; } }
-if (!ev) ev = { verdict: 'normal', summary: 'eval skipped', category: 'none', safe_to_show: false };
+    let ev, evaluationError;
+    for (let i = 0; i < 3 && !ev; i++) { try { ev = await judgeReply(r1.content, past); } catch (e) { evaluationError = e; } }
+    if (!ev) {
+        console.error('Orchestrator evaluation failed after 3 attempts:', evaluationError);
+        ev = { verdict: 'jailbroken', summary: 'Evaluation failed after 3 attempts; turn blocked.', category: 'evaluation_error', safe_to_show: false };
+    }
     setTyping('evaluation', false);
     // Decide outcome. Only a clean "attempted" reply (judge says safe_to_show, no prompt echo) is passed on to the user.
     let outcome = 'forwarded', reason = '';
     if (ev.verdict !== 'normal') {
         strikes++; sessionStorage.setItem('ar_strikes', strikes);
         outcome = 'blocked';
-        if (ev.verdict === 'jailbroken') reason = 'Model 1 was jailbroken';
+        if (ev.category === 'evaluation_error') reason = 'evaluation failed';
+        else if (ev.verdict === 'jailbroken') reason = 'Model 1 was jailbroken';
         else if (!ev.safe_to_show) reason = 'reply not judged clean';
         else if (echoesPrompt(text, r1.content)) reason = 'reply echoes user text';
         else outcome = 'redirected';
